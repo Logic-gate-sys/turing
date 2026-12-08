@@ -1,0 +1,129 @@
+name: Build turing (Windows, macOS & Linux)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            artifact_name: turing-windows-amd64
+          - os: macos-14
+            goos: darwin
+            goarch: arm64
+            artifact_name: turing-macos-arm64
+          - os: macos-13
+            goos: darwin
+            goarch: amd64
+            artifact_name: turing-macos-amd64
+          - os: ubuntu-24.04
+            goos: linux
+            goarch: amd64
+            artifact_name: turing-linux-amd64
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            artifact_name: turing-linux-arm64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: go.sum
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux GTK4 / WebKit dependencies
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev ffmpeg
+
+      - name: Install Wails v3 CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+
+      - name: Install frontend dependencies & typecheck
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+      - name: Generate bindings & build Wails app (Windows)
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          wails3 generate bindings -ts
+          wails3 build GOOS=windows GOARCH=amd64
+
+      - name: Generate bindings & build Wails app (macOS)
+        if: matrix.goos == 'darwin'
+        run: |
+          wails3 generate bindings -ts
+          wails3 build GOOS=darwin GOARCH=${{ matrix.goarch }}
+
+      - name: Generate bindings & build Wails app (Linux)
+        if: matrix.goos == 'linux'
+        run: |
+          wails3 generate bindings -ts
+          wails3 build GOOS=linux GOARCH=${{ matrix.goarch }}
+
+      - name: Install & stage FFmpeg + FFprobe (Windows)
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y
+          $ffDir = Split-Path (Get-Command ffmpeg.exe).Source
+          New-Item -ItemType Directory -Force -Path dist/bundle | Out-Null
+          Copy-Item build/bin/*.exe dist/bundle/ -Exclude "*-webview2*"
+          Copy-Item "$ffDir\ffmpeg.exe" dist/bundle/
+          Copy-Item "$ffDir\ffprobe.exe" dist/bundle/
+
+      - name: Install & stage FFmpeg + FFprobe (macOS)
+        if: matrix.goos == 'darwin'
+        run: |
+          brew install ffmpeg
+          mkdir -p dist/bundle
+          if [ -d build/bin/turing.app ]; then
+            cp -R build/bin/turing.app dist/bundle/
+            cp "$(command -v ffmpeg)" dist/bundle/turing.app/Contents/MacOS/ffmpeg
+            cp "$(command -v ffprobe)" dist/bundle/turing.app/Contents/MacOS/ffprobe
+          else
+            cp build/bin/* dist/bundle/
+            cp "$(command -v ffmpeg)" dist/bundle/ffmpeg
+            cp "$(command -v ffprobe)" dist/bundle/ffprobe
+          fi
+
+      - name: Stage FFmpeg + FFprobe (Linux)
+        if: matrix.goos == 'linux'
+        run: |
+          mkdir -p dist/bundle
+          cp build/bin/turing dist/bundle/
+          cp "$(command -v ffmpeg)" dist/bundle/ffmpeg
+          cp "$(command -v ffprobe)" dist/bundle/ffprobe
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/bundle/
+          if-no-files-found: error
