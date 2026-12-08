@@ -85,3 +85,16 @@ turing/
             ├── RegionCard.tsx  # Watermark mode, crop toggle, pixel coords & aspect presets
             ├── CleanupCard.tsx # Video/audio denoise, gain slider & metadata strip toggle
             └── AgentDrawer.tsx # Collapsible skill registry & JSON step tester
+```
+
+## GitHub Actions Builds
+
+The **Build turing** workflow runs on pushes and pull requests, and can also be started manually from the repository's **Actions** tab. It builds Windows x64, macOS Apple Silicon and Intel, and Linux x64 and ARM64 artifacts. Each run builds the frontend, runs the Go tests, bundles FFmpeg/FFprobe, and uploads downloadable artifacts named by platform. Artifacts are retained for 14 days.
+
+The workflow reads the Go version from `go.mod` and uses Node.js 22. To run the same checks locally:
+
+```sh
+go test ./...
+cd frontend
+npm ci
+npm run build
