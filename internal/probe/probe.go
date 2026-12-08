@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"os/exec"
 	"strconv"
+	"strings"
+
+	"turing/internal/toolpath"
 )
 
 type Info struct {
@@ -32,8 +35,12 @@ func Inspect(ctx context.Context, path string) (Info, error) {
 	if path == "" {
 		return Info{}, errors.New("video path is required")
 	}
+	ffprobePath, err := toolpath.Resolve("ffprobe")
+	if err != nil {
+		return Info{}, err
+	}
 	cmd := exec.CommandContext(ctx,
-		"ffprobe",
+		ffprobePath,
 		"-v", "error",
 		"-print_format", "json",
 		"-show_streams",
@@ -45,7 +52,11 @@ func Inspect(ctx context.Context, path string) (Info, error) {
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return Info{}, fmt.Errorf("ffprobe failed: %s", stderr.String())
+		message := strings.TrimSpace(stderr.String())
+		if message == "" {
+			return Info{}, fmt.Errorf("ffprobe failed: %w", err)
+		}
+		return Info{}, fmt.Errorf("ffprobe failed: %s: %w", message, err)
 	}
 
 	var raw ffprobeOutput

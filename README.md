@@ -89,7 +89,7 @@ turing/
 
 ## GitHub Actions Builds
 
-The **Build turing** workflow runs on pushes and pull requests, and can also be started manually from the repository's **Actions** tab. It builds Windows x64, macOS Apple Silicon and Intel, and Linux x64 and ARM64 artifacts. Each run builds the frontend, runs the Go tests, bundles FFmpeg/FFprobe, and uploads downloadable artifacts named by platform. Artifacts are retained for 14 days.
+The **Build turing** workflow runs on pushes and pull requests, and can also be started manually from the repository's **Actions** tab. Its enabled matrix currently builds Windows x64, macOS Apple Silicon, and Linux x64 artifacts. Each run builds the frontend, runs the Go tests, bundles FFmpeg/FFprobe, and uploads downloadable artifacts named by platform. Artifacts are retained for 14 days.
 
 The workflow reads the Go version from `go.mod` and uses Node.js 22. To run the same checks locally:
 
@@ -98,3 +98,6 @@ go test ./...
 cd frontend
 npm ci
 npm run build
+```
+
+Release bundles include checksum-verified FFmpeg 9.1 and FFprobe executables beside the app (inside `Turing.app` on macOS). Turing searches these bundled locations before checking `PATH`, so a separate system FFmpeg installation is not needed. The Windows build comes from Gyan's FFmpeg builds; macOS and Linux use Martin Riedl's static builds. These builds enable GPL codecs such as x264, so redistributing them requires complying with FFmpeg and included-library license and source obligations.

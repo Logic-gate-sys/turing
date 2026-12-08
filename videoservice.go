@@ -29,7 +29,10 @@ func (v *VideoService) OpenVideo(ctx context.Context) (OpenResult, error) {
 	if err != nil || path == "" {
 		return OpenResult{}, err
 	}
-	info, _ := probe.Inspect(ctx, path)
+	info, err := probe.Inspect(ctx, path)
+	if err != nil {
+		return OpenResult{}, fmt.Errorf("inspect opened video: %w", err)
+	}
 	return OpenResult{
 		Path:       path,
 		PreviewURL: v.media.PreviewURL(),

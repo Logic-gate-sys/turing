@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -16,6 +15,7 @@ import (
 	"turing/internal/metadata"
 	"turing/internal/region"
 	"turing/internal/toneaudio"
+	"turing/internal/toolpath"
 	"turing/internal/trimcut"
 )
 
@@ -27,20 +27,6 @@ type Job struct {
 	Denoise    denoise.Config   `json:"denoise"`
 	ToneAudio  toneaudio.Config `json:"toneAudio"`
 	Metadata   metadata.Config  `json:"metadata"`
-}
-
-func resolveFFmpeg() string {
-	bin := "ffmpeg"
-	if runtime.GOOS == "windows" {
-		bin = "ffmpeg.exe"
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), bin)
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate
-		}
-	}
-	return bin
 }
 
 func Run(ctx context.Context, job Job) (string, error) {
@@ -155,7 +141,11 @@ func Run(ctx context.Context, job Job) (string, error) {
 }
 
 func execFFmpeg(ctx context.Context, args []string, outPath string) (string, error) {
-	cmd := exec.CommandContext(ctx, resolveFFmpeg(), args...)
+	ffmpegPath, err := toolpath.Resolve("ffmpeg")
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.CommandContext(ctx, ffmpegPath, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

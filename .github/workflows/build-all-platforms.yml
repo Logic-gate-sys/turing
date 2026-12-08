@@ -26,18 +26,18 @@ jobs:
             goos: darwin
             goarch: arm64
             artifact_name: turing-macos-arm64
-          - os: macos-15-intel
-            goos: darwin
-            goarch: amd64
-            artifact_name: turing-macos-amd64
-          - os: ubuntu-24.04
-            goos: linux
-            goarch: amd64
-            artifact_name: turing-linux-amd64
-          - os: ubuntu-24.04-arm
-            goos: linux
-            goarch: arm64
-            artifact_name: turing-linux-arm64
+          # - os: macos-15-intel
+          #   goos: darwin
+          #   goarch: amd64
+          #   artifact_name: turing-macos-amd64
+          # - os: ubuntu-24.04
+          #   goos: linux
+          #   goarch: amd64
+          #   artifact_name: turing-linux-amd64
+          # - os: ubuntu-24.04-arm
+          #   goos: linux
+          #   goarch: arm64
+          #   artifact_name: turing-linux-arm64
 
     runs-on: ${{ matrix.os }}
 
@@ -62,7 +62,7 @@ jobs:
         if: matrix.goos == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev ffmpeg
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Install Wails v3 CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
@@ -96,33 +96,139 @@ jobs:
           wails3 generate bindings -ts
           wails3 build GOOS=linux GOARCH=${{ matrix.goarch }}
 
-      - name: Install & stage FFmpeg + FFprobe (Windows)
+      - name: Download & stage static FFmpeg + FFprobe (Windows)
         if: matrix.goos == 'windows'
         shell: pwsh
         run: |
-          choco install ffmpeg -y
-          $ffDir = Split-Path (Get-Command ffmpeg.exe).Source
+          $archiveName = "ffmpeg-9.1-essentials_build.zip"
+          $archivePath = Join-Path $env:RUNNER_TEMP $archiveName
+          $extractPath = Join-Path $env:RUNNER_TEMP "turing-ffmpeg"
+          $archiveUrl = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/$archiveName"
+          $expectedSha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+          Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath
+          $actualSha256 = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "FFmpeg archive checksum mismatch: $actualSha256"
+          }
+          Expand-Archive -Path $archivePath -DestinationPath $extractPath -Force
+          $ffmpeg = Get-ChildItem -Path $extractPath -Filter ffmpeg.exe -Recurse | Select-Object -First 1
+          $ffprobe = Get-ChildItem -Path $extractPath -Filter ffprobe.exe -Recurse | Select-Object -First 1
+          if (-not $ffmpeg -or -not $ffprobe) {
+            throw "Static FFmpeg archive did not contain ffmpeg.exe and ffprobe.exe"
+          }
           New-Item -ItemType Directory -Force -Path dist/bundle | Out-Null
           Copy-Item bin/turing.exe dist/bundle/
-          Copy-Item "$ffDir\ffmpeg.exe" dist/bundle/
-          Copy-Item "$ffDir\ffprobe.exe" dist/bundle/
+          Copy-Item $ffmpeg.FullName dist/bundle/ffmpeg.exe
+          Copy-Item $ffprobe.FullName dist/bundle/ffprobe.exe
+          Invoke-WebRequest -Uri https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.1/COPYING.GPLv3 `
+            -OutFile dist/bundle/FFmpeg-LICENSE.txt
+          $env:PATH = "$env:SystemRoot\System32"
+          & dist/bundle/ffmpeg.exe -version
+          & dist/bundle/ffprobe.exe -version
 
-      - name: Install & stage FFmpeg + FFprobe (macOS)
+      - name: Download & stage static FFmpeg + FFprobe (macOS)
         if: matrix.goos == 'darwin'
         run: |
-          brew install ffmpeg
           mkdir -p dist/bundle
           cp -R bin/turing.app dist/bundle/
-          cp "$(command -v ffmpeg)" dist/bundle/turing.app/Contents/MacOS/ffmpeg
-          cp "$(command -v ffprobe)" dist/bundle/turing.app/Contents/MacOS/ffprobe
+          case "${{ matrix.goarch }}" in
+            arm64)
+              base_url="https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1"
+              ffmpeg_sha256="1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"
+              ffprobe_sha256="6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd"
+              ;;
+            amd64)
+              base_url="https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1"
+              ffmpeg_sha256="35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e"
+              ffprobe_sha256="41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad"
+              ;;
+            *)
+              echo "Unsupported macOS architecture: ${{ matrix.goarch }}" >&2
+              exit 1
+              ;;
+          esac
+          download_dir="$RUNNER_TEMP/turing-ffmpeg-download"
+          extract_dir="$RUNNER_TEMP/turing-ffmpeg-extract"
+          mkdir -p "$download_dir" "$extract_dir"
+          curl --fail --location --silent --show-error "$base_url/ffmpeg.zip" -o "$download_dir/ffmpeg.zip"
+          curl --fail --location --silent --show-error "$base_url/ffprobe.zip" -o "$download_dir/ffprobe.zip"
+          echo "$ffmpeg_sha256  $download_dir/ffmpeg.zip" | shasum -a 256 --check -
+          echo "$ffprobe_sha256  $download_dir/ffprobe.zip" | shasum -a 256 --check -
+          unzip -q "$download_dir/ffmpeg.zip" -d "$extract_dir"
+          unzip -q "$download_dir/ffprobe.zip" -d "$extract_dir"
+          ffmpeg_path="$(find "$extract_dir" -type f -name ffmpeg -print -quit)"
+          ffprobe_path="$(find "$extract_dir" -type f -name ffprobe -print -quit)"
+          test -n "$ffmpeg_path" && test -n "$ffprobe_path"
+          install -m 755 "$ffmpeg_path" dist/bundle/turing.app/Contents/MacOS/ffmpeg
+          install -m 755 "$ffprobe_path" dist/bundle/turing.app/Contents/MacOS/ffprobe
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.1/COPYING.GPLv3 \
+            -o dist/bundle/FFmpeg-LICENSE.txt
+          codesign --force --deep --sign - dist/bundle/turing.app
+          codesign --verify --deep --strict dist/bundle/turing.app
+          env -i PATH=/usr/bin:/bin dist/bundle/turing.app/Contents/MacOS/ffmpeg -version
+          env -i PATH=/usr/bin:/bin dist/bundle/turing.app/Contents/MacOS/ffprobe -version
 
-      - name: Stage FFmpeg + FFprobe (Linux)
+      - name: Download & stage static FFmpeg + FFprobe (Linux)
         if: matrix.goos == 'linux'
         run: |
           mkdir -p dist/bundle
           cp bin/turing dist/bundle/
-          cp "$(command -v ffmpeg)" dist/bundle/ffmpeg
-          cp "$(command -v ffprobe)" dist/bundle/ffprobe
+          case "${{ matrix.goarch }}" in
+            amd64)
+              base_url="https://ffmpeg.martin-riedl.de/download/linux/amd64/1795205506_9.1"
+              ffmpeg_sha256="707d4fa675932cc310e39e1506ac9224049786119689e345fed1c453a8a0896e"
+              ffprobe_sha256="5e4c53c9c86d6371027efa83d62c2cea00e02ded0234d8cc952d06c9259e4b33"
+              ;;
+            arm64)
+              base_url="https://ffmpeg.martin-riedl.de/download/linux/arm64/1795204341_9.1"
+              ffmpeg_sha256="e42242dd20b01cf9fe6cff1902b6e5e72be07c2b551d95abc8f332cdb0ff7d86"
+              ffprobe_sha256="a1561aa2136bce9f51dac9b13be4480466a3031f82907d551619dcdc3b867ccc"
+              ;;
+            *)
+              echo "Unsupported Linux architecture: ${{ matrix.goarch }}" >&2
+              exit 1
+              ;;
+          esac
+          download_dir="$RUNNER_TEMP/turing-ffmpeg-download"
+          extract_dir="$RUNNER_TEMP/turing-ffmpeg-extract"
+          mkdir -p "$download_dir" "$extract_dir"
+          curl --fail --location --silent --show-error "$base_url/ffmpeg.zip" -o "$download_dir/ffmpeg.zip"
+          curl --fail --location --silent --show-error "$base_url/ffprobe.zip" -o "$download_dir/ffprobe.zip"
+          echo "$ffmpeg_sha256  $download_dir/ffmpeg.zip" | sha256sum --check -
+          echo "$ffprobe_sha256  $download_dir/ffprobe.zip" | sha256sum --check -
+          unzip -q "$download_dir/ffmpeg.zip" -d "$extract_dir"
+          unzip -q "$download_dir/ffprobe.zip" -d "$extract_dir"
+          ffmpeg_path="$extract_dir/ffmpeg"
+          ffprobe_path="$extract_dir/ffprobe"
+          install -m 755 "$ffmpeg_path" dist/bundle/ffmpeg
+          install -m 755 "$ffprobe_path" dist/bundle/ffprobe
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/FFmpeg/FFmpeg/n9.1/COPYING.GPLv3 \
+            -o dist/bundle/FFmpeg-LICENSE.txt
+          env -i PATH=/usr/bin:/bin dist/bundle/ffmpeg -version
+          env -i PATH=/usr/bin:/bin dist/bundle/ffprobe -version
+
+      - name: Test export with bundled tools (Windows)
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          $env:TURING_E2E_BUNDLED_TOOLS = "1"
+          go test -run '^TestBundledFFmpegExportWithoutPATH$' .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test export with bundled tools (macOS)
+        if: matrix.goos == 'darwin'
+        run: |
+          test_binary="$RUNNER_TEMP/turing-bundled-tools.test"
+          go test -c -o "$test_binary" .
+          cd dist/bundle/turing.app/Contents/MacOS
+          env -i PATH=/usr/bin:/bin TURING_E2E_BUNDLED_TOOLS=1 \
+            "$test_binary" -test.run '^TestBundledFFmpegExportWithoutPATH$' -test.v
+
+      - name: Test export with bundled tools (Linux)
+        if: matrix.goos == 'linux'
+        run: TURING_E2E_BUNDLED_TOOLS=1 go test -run '^TestBundledFFmpegExportWithoutPATH$' .
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v6

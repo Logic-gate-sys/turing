@@ -359,6 +359,9 @@ export function App() {
         <InspectorDock
           activeTool={activeTool}
           onSelectTool={setActiveTool}
+          inputPath={inputPath}
+          busy={busy}
+          onRender={handleRender}
           mediaInfo={mediaInfo}
           trimCut={job.trimCut}
           region={job.region}

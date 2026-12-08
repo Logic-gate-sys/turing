@@ -15,6 +15,9 @@ import { Icon, type IconName } from './Icon';
 interface InspectorDockProps {
   activeTool: ToolSection;
   onSelectTool: (t: ToolSection) => void;
+  inputPath: string;
+  busy: boolean;
+  onRender: () => void;
   mediaInfo: MediaInfo;
   trimCut: TrimCutConfig;
   region: RegionConfig;
@@ -37,6 +40,9 @@ interface InspectorDockProps {
 export const InspectorDock: React.FC<InspectorDockProps> = ({
   activeTool,
   onSelectTool,
+  inputPath,
+  busy,
+  onRender,
   mediaInfo,
   trimCut,
   region,
@@ -337,6 +343,18 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             </details>
           </div>
         )}
+      </div>
+
+      <div className="inspector-render-footer">
+        <button
+          type="button"
+          disabled={!inputPath || busy}
+          onClick={onRender}
+          className="inspector-render-button bench-accent"
+        >
+          {busy ? 'Rendering selected edits…' : 'Render selected edits'}
+        </button>
+        <p>Creates the edited video. Download or Save As when rendering is complete.</p>
       </div>
     </aside>
   );

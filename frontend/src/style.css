@@ -389,6 +389,29 @@
 .inspector-panel label { font-size: max(12px, calc(10px * var(--ui-font-scale, 1.25))); }
 .inspector-panel h3 { font-size: max(12px, calc(9px * var(--ui-font-scale, 1.25))); }
 .inspector-panel input[type="checkbox"] { accent-color: var(--accent-primary); }
+.inspector-render-footer {
+  flex: 0 0 auto;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+.inspector-render-button {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 6px;
+  font-size: max(13px, calc(12px * var(--ui-font-scale, 1.25)));
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+.inspector-render-button:hover:not(:disabled) { opacity: .88; }
+.inspector-render-button:disabled { opacity: .4; cursor: not-allowed; }
+.inspector-render-footer p {
+  margin: 8px 0 0;
+  color: var(--fg-muted);
+  font-size: max(12px, calc(10px * var(--ui-font-scale, 1.25)));
+  line-height: 1.4;
+}
 
 .timeline-panel {
   position: relative;
